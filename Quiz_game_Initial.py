@@ -1,10 +1,14 @@
+import base64
+import mimetypes
+import os
+
 import streamlit as st
 import streamlit.components.v1 as components
 
 # Set page configuration
 st.set_page_config(page_title="EC3 Block 1 Orientation Quiz", layout="wide")
 
-# Hide Streamlit's default hamburger menu and footer for a cleaner app look
+# Hide Streamlit's default hamburger menu and footer
 hide_st_style = """
             <style>
             #MainMenu {visibility: hidden;}
@@ -72,8 +76,22 @@ quiz_html = """
         box-shadow: 0 4px 15px rgba(0,0,0,0.05);
     }
 
+    /* Highly Visible Question Number Badge */
+    .question-badge {
+        background-color: #2c3e50;
+        color: #FFD700;
+        font-size: 22px;
+        font-weight: 900;
+        padding: 8px 20px;
+        border-radius: 50px;
+        display: inline-block;
+        margin-bottom: 15px;
+        letter-spacing: 1px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+
     .question-text {
-        font-size: 24px;
+        font-size: 22px;
         font-weight: 600;
         color: black;
         margin-bottom: 25px;
@@ -104,7 +122,7 @@ quiz_html = """
         cursor: not-allowed;
     }
 
-    /* Correct Answer (Turns Solid Green when clicked correctly) */
+    /* Correct Answer (Turns Solid Green) */
     .correct {
         background-color: #2ecc71 !important;
         color: white !important;
@@ -131,21 +149,42 @@ quiz_html = """
         animation: blinkGreen 1s infinite;
     }
 
-    .next-btn {
-        display: none;
-        margin-top: 20px;
+    /* Bottom Buttons Container */
+    .bottom-buttons {
+        display: flex;
+        justify-content: space-between;
+        margin-top: 25px;
+        gap: 15px;
+    }
+
+    .next-btn, .restart-btn, .finish-btn {
         padding: 15px 30px;
-        background-color: #3498db;
-        color: white;
         border: none;
         border-radius: 8px;
         font-size: 18px;
         cursor: pointer;
         font-weight: bold;
+        transition: background 0.2s;
     }
-    .next-btn:hover {
-        background-color: #2980b9;
+
+    .next-btn {
+        background-color: #3498db;
+        color: white;
+        display: none; /* Hidden until answered */
     }
+    .next-btn:hover { background-color: #2980b9; }
+
+    .restart-btn {
+        background-color: #95a5a6;
+        color: white;
+    }
+    .restart-btn:hover { background-color: #7f8c8d; }
+
+    .finish-btn {
+        background-color: #2ecc71;
+        color: white;
+    }
+    .finish-btn:hover { background-color: #27ae60; }
 
     .feedback {
         font-size: 20px;
@@ -174,10 +213,16 @@ quiz_html = """
 </div>
 
 <div class="quiz-container" id="quiz-area">
-    <div class="question-text" id="question-text"></div>
+    <div id="question-text"></div>
     <div id="options-container"></div>
     <div class="feedback" id="feedback"></div>
-    <button class="next-btn" id="next-btn" onclick="nextQuestion()">Next Question ➔</button>
+    
+    <!-- Bottom Buttons -->
+    <div class="bottom-buttons">
+        <button class="restart-btn" id="restart-btn" onclick="resetQuiz()">🔄 Refresh</button>
+        <button class="finish-btn" id="finish-btn" onclick="showFinalScreen()">✅ Finish</button>
+        <button class="next-btn" id="next-btn" onclick="nextQuestion()">Next ➔</button>
+    </div>
 </div>
 
 <script>
@@ -256,7 +301,13 @@ quiz_html = """
     function loadQuestion() {
         answered = false;
         const qData = questions[currentQ];
-        document.getElementById('question-text').innerText = `Question ${currentQ + 1}: ${qData.q}`;
+        
+        // Highly visible question number badge
+        document.getElementById('question-text').innerHTML = `
+            <span class="question-badge">QUESTION ${currentQ + 1}</span>
+            <div class="question-text">${qData.q}</div>
+        `;
+        
         document.getElementById('feedback').innerText = '';
         document.getElementById('feedback').className = 'feedback';
         document.getElementById('next-btn').style.display = 'none';
@@ -267,7 +318,7 @@ quiz_html = """
         qData.options.forEach((opt, index) => {
             const btn = document.createElement('button');
             btn.className = 'option-btn';
-            btn.innerText = opt;
+            btn.innerHTML = `<strong>${String.fromCharCode(65 + index)}.</strong> ${opt}`;
             btn.onclick = () => selectAnswer(index, btn);
             optContainer.appendChild(btn);
         });
@@ -282,17 +333,14 @@ quiz_html = """
         const qData = questions[currentQ];
         const allBtns = document.querySelectorAll('.option-btn');
         
-        // Disable all buttons
         allBtns.forEach(btn => btn.disabled = true);
 
         if (selectedIndex === qData.answer) {
-            // Correct answer: turns solid green
             selectedBtn.classList.add('correct');
             score++;
             document.getElementById('feedback').innerText = "✅ Excellent work!";
             document.getElementById('feedback').className = 'feedback correct-fb';
         } else {
-            // Wrong answer: selected turns red, right answer turns green and blinks
             selectedBtn.classList.add('wrong');
             allBtns[qData.answer].classList.add('blink-green');
             document.getElementById('feedback').innerText = "❌ Incorrect. The right answer is blinking in green.";
@@ -325,11 +373,34 @@ quiz_html = """
         area.innerHTML = `
             <div class="final-screen">
                 <h2>Quiz Completed!</h2>
-                <p style="font-size: 24px; margin: 20px 0;">You scored <b>${score}</b> out of <b>${questions.length}</b></p>
-                <p style="font-size: 20px; color: #555;">${message}</p>
-                <button class="next-btn" style="display: inline-block; margin-top: 30px;" onclick="location.reload()">Restart Quiz</button>
+                <p style="font-size: 28px; margin: 20px 0; font-weight: bold;">You scored <span style="color: #2ecc71;">${score}</span> out of <span style="color: #e74c3c;">${questions.length}</span></p>
+                <p style="font-size: 20px; color: #555; margin-bottom: 30px;">${message}</p>
+                
+                <div style="display: flex; justify-content: center; gap: 20px; margin-top: 30px;">
+                    <button class="finish-btn" onclick="resetQuiz()">✅ Finish & Restart</button>
+                    <button class="restart-btn" onclick="resetQuiz()">🔄 Restart Quiz</button>
+                </div>
             </div>
         `;
+    }
+
+    function resetQuiz() {
+        currentQ = 0;
+        score = 0;
+        answered = false;
+
+        const area = document.getElementById('quiz-area');
+        area.innerHTML = `
+            <div id="question-text"></div>
+            <div id="options-container"></div>
+            <div class="feedback" id="feedback"></div>
+            <div class="bottom-buttons">
+                <button class="restart-btn" id="restart-btn" onclick="resetQuiz()">🔄 Refresh</button>
+                <button class="finish-btn" id="finish-btn" onclick="showFinalScreen()">✅ Finish</button>
+                <button class="next-btn" id="next-btn" onclick="nextQuestion()">Next ➔</button>
+            </div>
+        `;
+        loadQuestion();
     }
 
     // Initialize the quiz
@@ -339,5 +410,36 @@ quiz_html = """
 </html>
 """
 
+# Files inside an iframe cannot load through paths from the Streamlit app.
+# Convert relative image references to embedded data URLs so they appear.
+import re
+
+script_dir = os.path.dirname(os.path.abspath(__file__))
+
+
+def embed_local_image(match):
+    quote = match.group(1)
+    image_path = match.group(2)
+
+    if image_path.startswith(("data:", "http://", "https://", "//")):
+        return match.group(0)
+
+    clean_path = image_path.split("?", 1)[0].split("#", 1)[0]
+    local_path = os.path.normpath(os.path.join(script_dir, clean_path.lstrip("/\\")))
+
+    if not os.path.isfile(local_path):
+        return match.group(0)
+
+    mime_type = mimetypes.guess_type(local_path)[0] or "application/octet-stream"
+    with open(local_path, "rb") as image_file:
+        encoded = base64.b64encode(image_file.read()).decode("ascii")
+
+    data_url = f"data:{mime_type};base64,{encoded}"
+    return f"src={quote}{data_url}{quote}"
+
+
+# Embed images used in <img src="..."> elements.
+quiz_html = re.sub(r"src=(['\"])(.*?)\1", embed_local_image, quiz_html)
+
 # Render the HTML component in Streamlit
-components.html(quiz_html, height=800, scrolling=True)
+components.html(quiz_html, height=850, scrolling=True)
